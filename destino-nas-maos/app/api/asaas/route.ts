@@ -5,8 +5,7 @@ const ASAAS_URL = "https://api.asaas.com/v3";
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.ASAAS_API_KEY;
-
+    const apiKey = (process.env.ASAAS_API_KEY ?? "").replace(/[\r\n]/g, "").trim();
     if (!apiKey) {
       return NextResponse.json(
         { error: "Chave do Asaas não configurada." },
