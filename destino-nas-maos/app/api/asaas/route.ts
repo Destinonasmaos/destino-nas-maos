@@ -1,7 +1,7 @@
 
 import { NextResponse } from "next/server";
 
-const ASAAS_URL = "https://api-sandbox.asaas.com/v3";
+const ASAAS_URL = "https://api.asaas.com/v3";
 
 export async function POST(request: Request) {
   try {
@@ -91,12 +91,12 @@ export async function POST(request: Request) {
       status: payment.status,
     });
 
-  } catch {
+  } catch (error) {
+  console.error("ERRO ASAAS:", error);
     return NextResponse.json(
       { error: "Erro interno ao processar pagamento." },
       { status: 500 }
     );
   }
 }
-
 
