@@ -6,6 +6,11 @@ const ASAAS_URL = "https://api.asaas.com/v3";
 export async function POST(request: Request) {
   try {
     const apiKey = (process.env.ASAAS_API_KEY ?? "").replace(/[\r\n]/g, "").trim();
+    console.log("ASAAS KEY CHECK:", {
+  exists: !!apiKey,
+  correctPrefix: apiKey.startsWith("$aact_prod_"),
+  length: apiKey.length
+});
     if (!apiKey) {
       return NextResponse.json(
         { error: "Chave do Asaas não configurada." },
@@ -31,9 +36,10 @@ export async function POST(request: Request) {
     }
 
     const headers = {
-      "Content-Type": "application/json",
-      "access_token": apiKey,
-    };
+  "Content-Type": "application/json",
+  "User-Agent": "Destino nas Maos",
+  "access_token": apiKey,
+};
 
     // 1. Criar cliente
     const customerResponse = await fetch(
