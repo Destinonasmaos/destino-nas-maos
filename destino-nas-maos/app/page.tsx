@@ -10,6 +10,8 @@ export default function Home() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [cpfCnpj, setCpfCnpj] = useState("");
+  const [qrCodeImage, setQrCodeImage] = useState("");
+  const [pixPayload, setPixPayload] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   function chooseFile(next?: File) {
@@ -23,8 +25,14 @@ export default function Home() {
     setPreview(URL.createObjectURL(next));
   }
 
-  async function handlePayment() {
+ 
+async function handlePayment() {
   try {
+    if (!name.trim() || !email.trim() || !cpfCnpj.trim()) {
+      alert("Preencha nome, e-mail e CPF/CNPJ.");
+      return;
+    }
+
     const response = await fetch("/api/asaas", {
       method: "POST",
       headers: {
@@ -40,14 +48,34 @@ export default function Home() {
 
     const data = await response.json();
 
-    if (!response.ok || !data.success || !data.invoiceUrl) {
-      alert(data.error || "Erro ao iniciar pagamento");
+    if (!response.ok || !data.success) {
+      alert(data.error || "Erro ao gerar PIX.");
       return;
     }
 
-    window.location.href = data.invoiceUrl;
-  } catch {
-    alert("Não foi possível iniciar o pagamento.");
+    const image =
+      data.qrCodeImage ||
+      data.pix?.image ||
+      (data.encodedImage
+        ? `data:image/png;base64,${data.encodedImage}`
+        : "");
+
+    const payload =
+      data.payload ||
+      data.pix?.payload ||
+      "";
+
+    if (!image || !payload) {
+      alert("O Asaas não retornou o QR Code PIX completo.");
+      return;
+    }
+
+    setQrCodeImage(image);
+    setPixPayload(payload);
+
+  } catch (error) {
+    console.error("Erro ao gerar PIX:", error);
+    alert("Não foi possível gerar o PIX. Tente novamente.");
   }
 }
 
@@ -116,6 +144,50 @@ export default function Home() {
         <p className="secure-note"><ShieldCheck size={15}/> Sua imagem será tratada conforme a política de privacidade.</p>
       </div>
     </div></section>
+
+{qrCodeImage && pixPayload && (
+  <section className="wrap" style={{ textAlign: "center", padding: "40px 20px" }}>
+    <h2>Pagamento via PIX</h2>
+    <p>Valor: R$ 9,90</p>
+
+    <img
+      src={qrCodeImage}
+      alt="QR Code PIX"
+      style={{
+        width: "260px",
+        maxWidth: "100%",
+        display: "block",
+        margin: "20px auto",
+      }}
+    />
+
+    <h3>PIX Copia e Cola</h3>
+
+    <textarea
+      readOnly
+      value={pixPayload}
+      style={{
+        width: "100%",
+        maxWidth: "500px",
+        minHeight: "100px",
+        padding: "12px",
+      }}
+    />
+
+    <br />
+
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard.writeText(pixPayload)
+          .then(() => alert("Código PIX copiado!"))
+          .catch(() => alert("Não foi possível copiar o código."));
+      }}
+    >
+      Copiar código PIX
+    </button>
+  </section>
+)}
 
     <section className="steps wrap" id="como-funciona"><div className="section-heading"><div className="eyebrow">SIMPLES E DIGITAL</div><h2>Como funciona</h2></div><div className="step-grid"><div><span>01</span><h3>Envie sua foto</h3><p>Uma imagem nítida da palma da mão.</p></div><div><span>02</span><h3>Faça o pagamento</h3><p>Checkout seguro com os meios disponíveis.</p></div><div><span>03</span><h3>Receba sua leitura</h3><p>Relatório digital com interpretações personalizadas.</p></div></div></section>
 

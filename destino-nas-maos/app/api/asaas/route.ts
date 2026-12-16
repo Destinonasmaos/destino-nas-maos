@@ -72,7 +72,7 @@ export async function POST(request: Request) {
         headers,
         body: JSON.stringify({
           customer: customer.id,
-          billingType: "UNDEFINED",
+          billingType: "PIX",
           value: 9.90,
           dueDate: new Date().toISOString().slice(0, 10),
           description: "Leitura completa - Destino nas Mãos",
