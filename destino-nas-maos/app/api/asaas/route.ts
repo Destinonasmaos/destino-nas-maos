@@ -1,107 +1,351 @@
 
 import { NextResponse } from "next/server";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 const ASAAS_URL = "https://api.asaas.com/v3";
+const PRODUCT_VALUE = 9.90;
+
+type JsonObject = Record<string, unknown>;
+
+function getError(data: unknown): string {
+  if (data && typeof data === "object") {
+    const obj = data as JsonObject;
+
+    if (Array.isArray(obj.errors)) {
+      return obj.errors
+        .map((item: unknown) => {
+          if (item && typeof item === "object") {
+            return String(
+              (item as JsonObject).description || "Erro na API Asaas"
+            );
+          }
+          return "Erro na API Asaas";
+        })
+        .join("; ");
+    }
+
+    if (typeof obj.message === "string") return obj.message;
+    if (typeof obj.error === "string") return obj.error;
+  }
+
+  return "Não foi possível concluir a operação no Asaas.";
+}
+
+async function asaasRequest(
+  path: string,
+  method: string,
+  apiKey: string,
+  body?: JsonObject
+) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "User-Agent": "DestinoNasMaos/1.0",
+    "access_token": apiKey,
+  };
+
+  const response = await fetch(`${ASAAS_URL}${path}`, {
+    method,
+    headers,
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    cache: "no-store",
+  });
+
+  const text = await response.text();
+
+  let data: unknown;
+
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { message: text || "Resposta inválida do Asaas." };
+  }
+
+  return {
+    ok: response.ok,
+    status: response.status,
+    data,
+  };
+}
+
+function getString(data: unknown, key: string): string {
+  if (!data || typeof data !== "object") return "";
+
+  const value = (data as JsonObject)[key];
+
+  return typeof value === "string" ? value : "";
+}
+
+function todayInBrazil(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)?.value || "";
+
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
 
 export async function POST(request: Request) {
   try {
-    const apiKey = (process.env.ASAAS_API_KEY ?? "").replace(/[\r\n]/g, "").trim();
-    console.log("ASAAS KEY CHECK:", {
-  exists: !!apiKey,
-  correctPrefix: apiKey.startsWith("$aact_prod_"),
-  length: apiKey.length
-});
+    // 1. Verificar a chave da API
+
+    const apiKey = (
+      process.env.ASAAS_API_KEY ?? ""
+    ).replace(/[\r\n]/g, "").trim();
+
     if (!apiKey) {
       return NextResponse.json(
-        { error: "Chave do Asaas não configurada." },
+        { success: false, error: "ASAAS_API_KEY não configurada na Vercel." },
         { status: 500 }
       );
     }
 
-    const body = await request.json();
-
-    const { name, email, cpfCnpj, value } = body;
-
-    if (
-      !name ||
-      !email ||
-      !cpfCnpj ||
-      !Number.isFinite(Number(value)) ||
-      Number(value) <= 0
-    ) {
+    if (!apiKey.startsWith("$aact_prod_")) {
       return NextResponse.json(
-        { error: "Dados inválidos." },
+        { success: false, error: "A chave não corresponde ao ambiente de Produção." },
+        { status: 500 }
+      );
+    }
+
+    // 2. Receber e validar os dados
+
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Dados enviados em formato inválido." },
         { status: 400 }
       );
     }
 
-    const headers = {
-  "Content-Type": "application/json",
-  "User-Agent": "Destino nas Maos",
-  "access_token": apiKey,
-};
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { success: false, error: "Dados do cliente inválidos." },
+        { status: 400 }
+      );
+    }
 
-    // 1. Criar cliente
-    const customerResponse = await fetch(
-      `${ASAAS_URL}/customers`,
+    const input = body as JsonObject;
+
+    const name = typeof input.name === "string"
+      ? input.name.trim()
+      : "";
+
+    const email = typeof input.email === "string"
+      ? input.email.trim()
+      : "";
+
+    const cpfCnpj = typeof input.cpfCnpj === "string"
+      ? input.cpfCnpj.replace(/\D/g, "")
+      : typeof input.cpf === "string"
+        ? input.cpf.replace(/\D/g, "")
+        : "";
+
+    if (!name || !email || !cpfCnpj) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Nome, e-mail e CPF/CNPJ são obrigatórios.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json(
+        { success: false, error: "E-mail inválido." },
+        { status: 400 }
+      );
+    }
+
+    if (![11, 14].includes(cpfCnpj.length)) {
+      return NextResponse.json(
+        { success: false, error: "CPF/CNPJ inválido." },
+        { status: 400 }
+      );
+    }
+
+    // 3. Criar cliente no Asaas
+
+    const customerResponse = await asaasRequest(
+      "/customers",
+      "POST",
+      apiKey,
       {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          name,
-          email,
-          cpfCnpj,
-        }),
+        name,
+        email,
+        cpfCnpj,
       }
     );
-
-    const customer = await customerResponse.json();
 
     if (!customerResponse.ok) {
       return NextResponse.json(
-        { error: customer.errors || "Erro ao criar cliente." },
-        { status: customerResponse.status }
+        {
+          success: false,
+          stage: "customer",
+          error: getError(customerResponse.data),
+          asaasStatus: customerResponse.status,
+        },
+        { status: 502 }
       );
     }
 
-    // 2. Criar cobrança
-    const paymentResponse = await fetch(
-      `${ASAAS_URL}/payments`,
+    const customerId = getString(
+      customerResponse.data,
+      "id"
+    );
+
+    if (!customerId) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "O Asaas não retornou o ID do cliente.",
+        },
+        { status: 502 }
+      );
+    }
+
+    // 4. Criar cobrança PIX
+
+    const paymentResponse = await asaasRequest(
+      "/payments",
+      "POST",
+      apiKey,
       {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          customer: customer.id,
-          billingType: "PIX",
-          value: 9.90,
-          dueDate: new Date().toISOString().slice(0, 10),
-          description: "Leitura completa - Destino nas Mãos",
-        }),
+        customer: customerId,
+        billingType: "PIX",
+        value: PRODUCT_VALUE,
+        dueDate: todayInBrazil(),
+        description: "Leitura completa - Destino nas Mãos",
       }
     );
 
-    const payment = await paymentResponse.json();
-
     if (!paymentResponse.ok) {
       return NextResponse.json(
-        { error: payment.errors || "Erro ao criar cobrança." },
-        { status: paymentResponse.status }
+        {
+          success: false,
+          stage: "payment",
+          error: getError(paymentResponse.data),
+          asaasStatus: paymentResponse.status,
+        },
+        { status: 502 }
       );
     }
 
+    const paymentId = getString(
+      paymentResponse.data,
+      "id"
+    );
+
+    if (!paymentId) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "O Asaas não retornou o ID da cobrança.",
+        },
+        { status: 502 }
+      );
+    }
+
+    // 5. Obter QR Code PIX
+
+    const pixResponse = await asaasRequest(
+      `/payments/${encodeURIComponent(paymentId)}/pixQrCode`,
+      "GET",
+      apiKey
+    );
+
+    if (!pixResponse.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          stage: "pix_qrcode",
+          error: getError(pixResponse.data),
+          asaasStatus: pixResponse.status,
+          paymentId,
+          message: "A cobrança foi criada, mas não foi possível obter o QR Code. Não gere outra cobrança antes de verificar esta no Asaas.",
+        },
+        { status: 502 }
+      );
+    }
+
+    const encodedImage = getString(
+      pixResponse.data,
+      "encodedImage"
+    );
+
+    const payload = getString(
+      pixResponse.data,
+      "payload"
+    );
+
+    const expirationDate = getString(
+      pixResponse.data,
+      "expirationDate"
+    );
+
+    if (!encodedImage || !payload) {
+      return NextResponse.json(
+        {
+          success: false,
+          stage: "pix_qrcode",
+          error: "O Asaas não retornou o QR Code ou o código Copia e Cola.",
+          paymentId,
+        },
+        { status: 502 }
+      );
+    }
+
+    // 6. Retornar os dados para o site
+
     return NextResponse.json({
       success: true,
-      paymentId: payment.id,
-      invoiceUrl: payment.invoiceUrl,
-      status: payment.status,
+      message: "Cobrança PIX criada com sucesso!",
+
+      customerId,
+      paymentId,
+
+      value: PRODUCT_VALUE,
+
+      encodedImage,
+      qrCodeImage: `data:image/png;base64,${encodedImage}`,
+      payload,
+      expirationDate,
+
+      pix: {
+        encodedImage,
+        image: `data:image/png;base64,${encodedImage}`,
+        payload,
+        expirationDate,
+      },
+
+      payment: {
+        id: paymentId,
+        status: getString(paymentResponse.data, "status"),
+        value: PRODUCT_VALUE,
+      },
     });
 
   } catch (error) {
-  console.error("ERRO ASAAS:", error);
+    console.error(
+      "Erro interno na integração Asaas:",
+      error instanceof Error ? error.message : "Erro desconhecido"
+    );
+
     return NextResponse.json(
-      { error: "Erro interno ao processar pagamento." },
+      {
+        success: false,
+        error: "Erro interno ao processar o pagamento PIX.",
+      },
       { status: 500 }
     );
   }
 }
-
