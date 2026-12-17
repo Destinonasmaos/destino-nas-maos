@@ -1,5 +1,7 @@
 
 import { NextResponse } from "next/server";
+import { randomBytes, createHash } from "node:crypto";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,16 +16,14 @@ function getError(data: unknown): string {
     const obj = data as JsonObject;
 
     if (Array.isArray(obj.errors)) {
-      return obj.errors
-        .map((item: unknown) => {
-          if (item && typeof item === "object") {
-            return String(
-              (item as JsonObject).description || "Erro na API Asaas"
-            );
-          }
-          return "Erro na API Asaas";
-        })
-        .join("; ");
+      return obj.errors.map((item: unknown) => {
+        if (item && typeof item === "object") {
+          return String(
+            (item as JsonObject).description || "Erro na API Asaas"
+          );
+        }
+        return "Erro na API Asaas";
+      }).join("; ");
     }
 
     if (typeof obj.message === "string") return obj.message;
@@ -39,21 +39,18 @@ async function asaasRequest(
   apiKey: string,
   body?: JsonObject
 ) {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "User-Agent": "DestinoNasMaos/1.0",
-    "access_token": apiKey,
-  };
-
   const response = await fetch(`${ASAAS_URL}${path}`, {
     method,
-    headers,
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": "DestinoNasMaos/1.0",
+      access_token: apiKey,
+    },
     ...(body ? { body: JSON.stringify(body) } : {}),
     cache: "no-store",
   });
 
   const text = await response.text();
-
   let data: unknown;
 
   try {
@@ -71,9 +68,7 @@ async function asaasRequest(
 
 function getString(data: unknown, key: string): string {
   if (!data || typeof data !== "object") return "";
-
   const value = (data as JsonObject)[key];
-
   return typeof value === "string" ? value : "";
 }
 
@@ -93,11 +88,9 @@ function todayInBrazil(): string {
 
 export async function POST(request: Request) {
   try {
-    // 1. Verificar a chave da API
-
-    const apiKey = (
-      process.env.ASAAS_API_KEY ?? ""
-    ).replace(/[\r\n]/g, "").trim();
+    const apiKey = (process.env.ASAAS_API_KEY ?? "")
+      .replace(/[\r\n]/g, "")
+      .trim();
 
     if (!apiKey) {
       return NextResponse.json(
@@ -112,8 +105,6 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
-
-    // 2. Receber e validar os dados
 
     let body: unknown;
 
@@ -135,14 +126,8 @@ export async function POST(request: Request) {
 
     const input = body as JsonObject;
 
-    const name = typeof input.name === "string"
-      ? input.name.trim()
-      : "";
-
-    const email = typeof input.email === "string"
-      ? input.email.trim()
-      : "";
-
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const email = typeof input.email === "string" ? input.email.trim() : "";
     const cpfCnpj = typeof input.cpfCnpj === "string"
       ? input.cpfCnpj.replace(/\D/g, "")
       : typeof input.cpf === "string"
@@ -151,10 +136,7 @@ export async function POST(request: Request) {
 
     if (!name || !email || !cpfCnpj) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "Nome, e-mail e CPF/CNPJ são obrigatórios.",
-        },
+        { success: false, error: "Nome, e-mail e CPF/CNPJ são obrigatórios." },
         { status: 400 }
       );
     }
@@ -173,17 +155,12 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Criar cliente no Asaas
-
+    // Criar cliente no Asaas
     const customerResponse = await asaasRequest(
       "/customers",
       "POST",
       apiKey,
-      {
-        name,
-        email,
-        cpfCnpj,
-      }
+      { name, email, cpfCnpj }
     );
 
     if (!customerResponse.ok) {
@@ -198,23 +175,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const customerId = getString(
-      customerResponse.data,
-      "id"
-    );
+    const customerId = getString(customerResponse.data, "id");
 
     if (!customerId) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "O Asaas não retornou o ID do cliente.",
-        },
+        { success: false, error: "O Asaas não retornou o ID do cliente." },
         { status: 502 }
       );
     }
 
-    // 4. Criar cobrança PIX
-
+    // Criar cobrança PIX
     const paymentResponse = await asaasRequest(
       "/payments",
       "POST",
@@ -240,23 +210,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const paymentId = getString(
-      paymentResponse.data,
-      "id"
-    );
+    const paymentId = getString(paymentResponse.data, "id");
 
     if (!paymentId) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "O Asaas não retornou o ID da cobrança.",
-        },
+        { success: false, error: "O Asaas não retornou o ID da cobrança." },
         { status: 502 }
       );
     }
 
-    // 5. Obter QR Code PIX
-
+    // Obter QR Code PIX
     const pixResponse = await asaasRequest(
       `/payments/${encodeURIComponent(paymentId)}/pixQrCode`,
       "GET",
@@ -277,20 +240,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const encodedImage = getString(
-      pixResponse.data,
-      "encodedImage"
-    );
-
-    const payload = getString(
-      pixResponse.data,
-      "payload"
-    );
-
-    const expirationDate = getString(
-      pixResponse.data,
-      "expirationDate"
-    );
+    const encodedImage = getString(pixResponse.data, "encodedImage");
+    const payload = getString(pixResponse.data, "payload");
+    const expirationDate = getString(pixResponse.data, "expirationDate");
 
     if (!encodedImage || !payload) {
       return NextResponse.json(
@@ -304,29 +256,60 @@ export async function POST(request: Request) {
       );
     }
 
-    // 6. Retornar os dados para o site
+    // Criar token privado e guardar somente seu hash no Supabase
+    const accessToken = randomBytes(32).toString("hex");
 
+    const accessTokenHash = createHash("sha256")
+      .update(accessToken)
+      .digest("hex");
+
+    const { data: order, error: orderError } = await supabaseAdmin
+      .from("orders")
+      .insert({
+        payment_id: paymentId,
+        amount: PRODUCT_VALUE,
+        status: "PENDING",
+        access_token_hash: accessTokenHash,
+      })
+      .select("id")
+      .single();
+
+    if (orderError || !order) {
+      console.error(
+        "Erro ao registrar pedido no Supabase:",
+        orderError?.message
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          stage: "order_registration",
+          paymentId,
+          error: "A cobrança PIX foi criada, mas não foi possível registrar o pedido. Não gere outra cobrança. Entre em contato com o suporte.",
+        },
+        { status: 502 }
+      );
+    }
+
+    // Retornar dados do PIX e credenciais privadas do pedido
     return NextResponse.json({
       success: true,
       message: "Cobrança PIX criada com sucesso!",
-
       customerId,
       paymentId,
-
+      orderId: order.id,
+      accessToken,
       value: PRODUCT_VALUE,
-
       encodedImage,
       qrCodeImage: `data:image/png;base64,${encodedImage}`,
       payload,
       expirationDate,
-
       pix: {
         encodedImage,
         image: `data:image/png;base64,${encodedImage}`,
         payload,
         expirationDate,
       },
-
       payment: {
         id: paymentId,
         status: getString(paymentResponse.data, "status"),

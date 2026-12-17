@@ -13,21 +13,30 @@ export default function Home() {
   const [qrCodeImage, setQrCodeImage] = useState("");
   const [pixPayload, setPixPayload] = useState("");
   const [paymentId, setPaymentId] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [accessToken, setAccessToken] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("PENDING");
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
 useEffect(() => {
-  if (!paymentId || paymentConfirmed) return;
+  if (!orderId || !accessToken || paymentConfirmed) return;
 
   let active = true;
 
   const checkPayment = async () => {
     try {
-      const response = await fetch(
-        `/api/asaas/status?paymentId=${encodeURIComponent(paymentId)}`,
-        { cache: "no-store" }
-      );
+      const response = await fetch("/api/asaas/status", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          orderId,
+          token: accessToken,
+        }),
+        cache: "no-store",
+      });
 
       const data = await response.json();
 
@@ -51,7 +60,9 @@ useEffect(() => {
     active = false;
     window.clearInterval(interval);
   };
-}, [paymentId, paymentConfirmed]);
+}, [orderId, accessToken, paymentConfirmed]);
+
+
 
   function chooseFile(next?: File) {
     if (!next) return;
@@ -111,9 +122,16 @@ async function handlePayment() {
 
     setQrCodeImage(image);
     setPixPayload(payload);
-    setPaymentId(data.paymentId);
-    setPaymentStatus("PENDING");
-    setPaymentConfirmed(false);
+   if (!data.orderId || !data.accessToken) {
+  alert("O pedido não foi registrado corretamente. Não faça outro pagamento.");
+  return;
+}
+
+setPaymentId(data.paymentId);
+setOrderId(data.orderId);
+setAccessToken(data.accessToken);
+setPaymentStatus("PENDING");
+setPaymentConfirmed(false);
 
   } catch (error) {
     console.error("Erro ao gerar PIX:", error);
