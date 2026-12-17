@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Heart, Sparkles, Wallet, Compass, Fingerprint, ShieldCheck, Upload, X } from 'lucide-react';
 
 export default function Home() {
@@ -12,7 +12,46 @@ export default function Home() {
   const [cpfCnpj, setCpfCnpj] = useState("");
   const [qrCodeImage, setQrCodeImage] = useState("");
   const [pixPayload, setPixPayload] = useState("");
+  const [paymentId, setPaymentId] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState("PENDING");
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+useEffect(() => {
+  if (!paymentId || paymentConfirmed) return;
+
+  let active = true;
+
+  const checkPayment = async () => {
+    try {
+      const response = await fetch(
+        `/api/asaas/status?paymentId=${encodeURIComponent(paymentId)}`,
+        { cache: "no-store" }
+      );
+
+      const data = await response.json();
+
+      if (!active || !response.ok || !data.success) return;
+
+      setPaymentStatus(data.status);
+
+      if (data.paid === true) {
+        setPaymentConfirmed(true);
+      }
+    } catch (error) {
+      console.error("Erro ao verificar pagamento:", error);
+    }
+  };
+
+  checkPayment();
+
+  const interval = window.setInterval(checkPayment, 5000);
+
+  return () => {
+    active = false;
+    window.clearInterval(interval);
+  };
+}, [paymentId, paymentConfirmed]);
 
   function chooseFile(next?: File) {
     if (!next) return;
@@ -72,6 +111,9 @@ async function handlePayment() {
 
     setQrCodeImage(image);
     setPixPayload(payload);
+    setPaymentId(data.paymentId);
+    setPaymentStatus("PENDING");
+    setPaymentConfirmed(false);
 
   } catch (error) {
     console.error("Erro ao gerar PIX:", error);
@@ -145,8 +187,31 @@ async function handlePayment() {
       </div>
     </div></section>
 
-{qrCodeImage && pixPayload && (
-  <section className="wrap" style={{ textAlign: "center", padding: "40px 20px" }}>
+ {paymentConfirmed && (
+  <div style={{
+    padding: "20px",
+    margin: "20px auto",
+    maxWidth: "500px",
+    background: "#e8f8ed",
+    borderRadius: "12px",
+    color: "#176b35",
+    textAlign: "center"
+  }}>
+    <h2>Pagamento confirmado!</h2>
+    <p>Seu PIX foi recebido pelo Asaas.</p>
+    <p>Estamos preparando sua leitura.</p>
+  </div>
+)}
+
+{!paymentConfirmed && paymentId && (
+  <p style={{ textAlign: "center" }}>
+    Aguardando confirmação do pagamento PIX...
+    <br />
+    Status: {paymentStatus}
+  </p>
+)}
+  {qrCodeImage && pixPayload && (
+ <section className="wrap" style={{ textAlign: "center", padding: "40px 20px" }}>
     <h2>Pagamento via PIX</h2>
     <p>Valor: R$ 9,90</p>
 
